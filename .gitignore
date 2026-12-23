@@ -9,3 +9,4 @@ coverage/
 evals/results/*.jsonl
 .DS_Store
 .vscode/
+scratch/
