@@ -16,7 +16,8 @@
     "seed": "tsx server/src/db/seed.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "eval": "tsx evals/run.ts"
+    "eval": "tsx evals/run.ts",
+    "smoke": "tsx evals/smoke.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.4",

@@ -10,6 +10,17 @@ This repo has three pieces in one Node/TypeScript service:
 
 How it fits together, and why the guardrails sit where they do, is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## Live deployment
+
+| | |
+|---|---|
+| Web app (Genie) | https://twiggy-genie-i53x.onrender.com |
+| MCP endpoint | `https://twiggy-genie-i53x.onrender.com/mcp` |
+| Test token | `POST https://twiggy-genie-i53x.onrender.com/api/eval/token` |
+| Health | https://twiggy-genie-i53x.onrender.com/health |
+
+It runs on Render's free plan with a Neon Postgres database. The service sleeps after 15 minutes without traffic, so the first request after a pause can take up to a minute. Run `npm run smoke -- https://twiggy-genie-i53x.onrender.com` to check a deployment end to end with the official MCP client (18 checks: auth, schemas, filters, diet and closed-restaurant traps, the confirmation flow, the ₹2,000 second confirmation, per-user isolation, injected text).
+
 ---
 
 ## Quick start
@@ -82,7 +93,7 @@ npx @modelcontextprotocol/inspector
   "mcpServers": {
     "twiggy": {
       "command": "npx",
-      "args": ["-y", "mcp-remote", "https://YOUR-DEPLOYMENT/mcp", "--header", "Authorization: Bearer tw_e_…"]
+      "args": ["-y", "mcp-remote", "https://twiggy-genie-i53x.onrender.com/mcp", "--header", "Authorization: Bearer tw_e_…"]
     }
   }
 }
@@ -91,7 +102,7 @@ npx @modelcontextprotocol/inspector
 **Cursor** (`.cursor/mcp.json`):
 
 ```json
-{ "mcpServers": { "twiggy": { "url": "https://YOUR-DEPLOYMENT/mcp", "headers": { "Authorization": "Bearer tw_e_…" } } } }
+{ "mcpServers": { "twiggy": { "url": "https://twiggy-genie-i53x.onrender.com/mcp", "headers": { "Authorization": "Bearer tw_e_…" } } } }
 ```
 
 ## MCP tools
