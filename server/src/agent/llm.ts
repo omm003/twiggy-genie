@@ -119,6 +119,8 @@ async function streamOnce(c: Candidate, messages: ChatMessage[], tools: ChatTool
   let usage: { input: number; output: number } | null = null;
   const emit = (t: string) => {
     if (!t) return;
+    // gpt-oss likes narrow no-break spaces and non-breaking hyphens; plain ones render everywhere.
+    t = t.replace(/[\u202f\u00a0\u2009\u2007]/g, " ").replace(/[\u2011\u2010]/g, "-");
     content += t;
     onText?.(t);
   };

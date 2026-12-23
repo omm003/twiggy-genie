@@ -1,4 +1,4 @@
-# Twiggy Genie 🧞
+# Twiggy Genie
 
 Order food from any AI assistant, over MCP.
 
@@ -26,9 +26,21 @@ No database setup is needed for local work. Without `DATABASE_URL`, the server r
 |---|---|
 | `npm run dev` | API/MCP server (watch) and Vite dev server |
 | `npm run build && npm start` | Production build; Express serves the web app from `dist/` |
-| `npm test` | 56 tests: domain rules, guardrails, confirmation flow, MCP end to end, Genie guards |
+| `npm test` | Vitest suites: domain rules, guardrails, confirmation flow, MCP end to end, Genie guards |
 | `npm run typecheck` | TypeScript, strict |
 | `npm run eval -- --limit 25` | End-to-end evals on the sample intents (needs `LLM_API_KEY`) |
+
+## LLM setup
+
+Genie works with any OpenAI-compatible endpoint that supports tool calling. Free options:
+
+| Provider | Key | Models used |
+|---|---|---|
+| Groq (primary) | `LLM_API_KEY` from console.groq.com | `openai/gpt-oss-120b`, then any other chat model the key can use (`qwen/qwen3.8-27b`, `openai/gpt-oss-20b`, …), discovered at startup |
+| Google AI Studio | `GEMINI_API_KEY` | `gemini-2.5-flash`, `gemini-2.5-flash-lite`, `gemini-2.0-flash` |
+| OpenRouter | `OPENROUTER_API_KEY` | free (`:free`) models that support tools, discovered at startup |
+
+When a model hits a rate limit, Genie moves on to the next one in the chain. `GET /api/chat/models` (signed in) shows the chain and which models are cooling down. Groq's free tier allows 8k tokens/min and about 100 requests/day for `gpt-oss-120b`, so adding a Gemini key is the easiest way to get more headroom.
 
 ---
 
@@ -113,6 +125,7 @@ Every tool has a zod input schema and an output schema (`structuredContent`). Er
 Sign up with your address, diet, allergens and budget, then chat:
 
 - Streaming replies with a collapsible **tool-call trace**, including guardrail blocks (G1).
+- Search results show up as **dish cards** with an Add button, and quick-reply chips follow each summary ("Make it two", "Something less spicy", "Add a dessert"). A tap is handled in code, so it doesn't use a model call.
 - **Live cart panel** with quantity controls and the constraints Genie is enforcing (for example "no peanut", "≤ ₹300", "≤ 30 min").
 - Multi-turn edits ("make it two", "swap the paneer for something less spicy"), one clarifying question when a request is vague, and an order summary card with **Yes / Not yet**. Nothing is ordered without a "yes", and above ₹2,000 Genie asks a second time.
 - **Preference memory** (G2): "⭐ Your usual from …?" built from past orders and re-checked against today's profile.
