@@ -71,7 +71,11 @@ const SUMMARY_RE = /^(show|see|review|view)\b.{0,30}\b(summary|order|cart)\b|^(c
 const HINGLISH = /\b(haan|nahi|kar do|karo|chahiye|mujhe|kuch|khana|bhai|yaar|thik|theek|accha|acha|kya|hai|mein|aur|bhi|wala|wali)\b/i;
 
 function summarize(name: string, out: ToolOutcome): string {
-  if (!out.ok) return `${out.error?.code}: ${out.error?.message}`;
+  if (!out.ok) {
+    // Ordinary "nothing there" answers read as plain text, not as error codes.
+    if (["NOT_FOUND", "CART_EMPTY"].includes(out.error?.code ?? "")) return out.error!.message;
+    return `${out.error?.code}: ${out.error?.message}`;
+  }
   const d = out.data!;
   switch (name) {
     case "search_restaurants":

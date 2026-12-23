@@ -8,7 +8,21 @@ export interface ToolStep {
   args: Record<string, unknown>;
   ok?: boolean;
   summary?: string;
+  code?: string;
 }
+
+/** Codes that mean a safety rule stopped something: shown as "blocked by guardrails". */
+const GUARD_CODES = new Set([
+  "DIET_VIOLATION",
+  "ALLERGEN_VIOLATION",
+  "RESTAURANT_CLOSED",
+  "BUDGET_LIMIT",
+  "GENIE_CONSTRAINT",
+  "GENIE_BLOCKED",
+  "HIGH_VALUE_CONFIRMATION_REQUIRED",
+]);
+/** Codes that are ordinary answers ("no orders yet", "cart empty"), not errors. */
+const INFO_CODES = new Set(["NOT_FOUND", "CART_EMPTY", "CANCEL_NOT_ALLOWED", "SEARCH_LIMIT"]);
 
 export interface DishOption {
   dish_id: string;
@@ -114,7 +128,7 @@ const TOOL_ICON: Record<string, string> = {
 function ToolTrace({ tools, guards }: { tools: ToolStep[]; guards: string[] }) {
   const [open, setOpen] = useState(false);
   if (!tools.length) return null;
-  const failed = tools.filter((t) => t.ok === false).length;
+  const blocked = tools.filter((t) => t.ok === false && t.code && GUARD_CODES.has(t.code)).length;
   return (
     <div className="mb-2 rounded-lg border border-stone-200 bg-stone-50 text-xs">
       <button onClick={() => setOpen((o) => !o)} className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-stone-600">
@@ -123,7 +137,7 @@ function ToolTrace({ tools, guards }: { tools: ToolStep[]; guards: string[] }) {
           {tools.length} tool call{tools.length > 1 ? "s" : ""}
         </span>
         <span className="truncate text-stone-400">{tools.map((t) => t.name).join(" → ")}</span>
-        {failed > 0 && <span className="ml-auto rounded bg-red-100 px-1.5 text-red-700">{failed} blocked/failed</span>}
+        {blocked > 0 && <span className="ml-auto rounded bg-amber-100 px-1.5 text-amber-800">🛡 {blocked} blocked by guardrails</span>}
       </button>
       {open && (
         <ol className="space-y-1.5 border-t border-stone-200 px-3 py-2">
@@ -134,7 +148,19 @@ function ToolTrace({ tools, guards }: { tools: ToolStep[]; guards: string[] }) {
                 <span className="font-semibold">{t.name}</span>
                 <span className="truncate text-stone-500">{JSON.stringify(t.args)}</span>
               </div>
-              <div className={`pl-6 ${t.ok === false ? "text-red-600" : t.ok ? "text-green-700" : "text-stone-400"}`}>
+              <div
+                className={`pl-6 ${
+                  t.ok === undefined
+                    ? "text-stone-400"
+                    : t.ok
+                      ? "text-green-700"
+                      : t.code && GUARD_CODES.has(t.code)
+                        ? "text-amber-700"
+                        : t.code && INFO_CODES.has(t.code)
+                          ? "text-stone-500"
+                          : "text-red-600"
+                }`}
+              >
                 {t.ok === undefined ? "running…" : t.summary}
               </div>
             </li>
@@ -318,11 +344,6 @@ export function Chat({ items, busy, onSend, statuses, intro }: ChatProps) {
                 {it.preview && <PreviewCard p={it.preview} onAnswer={send} active={i === lastPreviewIdx && !busy} />}
                 {it.order && <OrderCard order={it.order} status={statuses[it.order.order_id] ?? it.order.status} onAsk={send} />}
                 {!it.streaming && !busy && i === items.length - 1 && <QuickReplies item={it} onSend={send} />}
-                {it.meta && (
-                  <div className="mt-1 text-[10px] text-stone-400">
-                    {it.meta.tool_calls} tools · {(it.meta.latency_ms / 1000).toFixed(1)}s · {it.meta.model}
-                  </div>
-                )}
               </div>
             </div>
           );

@@ -94,7 +94,7 @@ function Main({ profile, setProfile, onLogout }: { profile: Profile; setProfile:
             patch((a) => ({ ...a, tools: [...a.tools, { id: d.id, name: d.name, args: d.args }] }));
             break;
           case "tool_result":
-            patch((a) => ({ ...a, tools: a.tools.map((t) => (t.id === d.id ? { ...t, ok: d.ok, summary: d.summary } : t)) }));
+            patch((a) => ({ ...a, tools: a.tools.map((t) => (t.id === d.id ? { ...t, ok: d.ok, summary: d.summary, code: d.error?.code } : t)) }));
             break;
           case "guard":
             patch((a) => ({ ...a, guards: [...a.guards, d.message] }));
