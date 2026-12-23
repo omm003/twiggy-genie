@@ -3,6 +3,7 @@
  * (Neon, Supabase, docker). Local dev and tests use PGlite, a real Postgres
  * compiled to WASM, so the same SQL runs everywhere with zero setup.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { config } from "../config.js";
 import { SCHEMA_SQL } from "./schema.js";
 
@@ -93,11 +94,35 @@ async function createPgDb(url: string): Promise<Db> {
 
 let current: Db | null = null;
 
+/**
+ * Queries issued anywhere inside db().tx(...) are routed to that transaction
+ * via AsyncLocalStorage. This keeps services simple (they always call db())
+ * and avoids deadlocks on PGlite, which has a single connection.
+ */
+const txStore = new AsyncLocalStorage<Queryable>();
+
+function withAmbientTx(inner: Db): Db {
+  return {
+    kind: inner.kind,
+    query(sql, params) {
+      const t = txStore.getStore();
+      return t ? t.query(sql, params) : inner.query(sql, params);
+    },
+    tx(fn) {
+      const t = txStore.getStore();
+      if (t) return fn(t); // already inside a transaction: join it
+      return inner.tx((q) => txStore.run(q, () => fn(q)));
+    },
+    exec: (sql) => inner.exec(sql),
+    close: () => inner.close(),
+  };
+}
+
 export async function openDb(opts: { url?: string; pgliteDir?: string } = {}): Promise<Db> {
   const url = opts.url ?? config.databaseUrl;
-  const db = url ? await createPgDb(url) : await createPgliteDb(opts.pgliteDir ?? config.pgliteDir);
-  await db.exec(SCHEMA_SQL);
-  return db;
+  const raw = url ? await createPgDb(url) : await createPgliteDb(opts.pgliteDir ?? config.pgliteDir);
+  await raw.exec(SCHEMA_SQL);
+  return withAmbientTx(raw);
 }
 
 export function setDb(db: Db) {
