@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { rateLimit } from "express-rate-limit";
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { runTurn, type GenieEvent } from "../agent/genie.js";
 import { LlmNotConfiguredError } from "../agent/llm.js";
@@ -14,7 +14,7 @@ const chatSchema = z.object({
 /** Genie chat. Streams GenieEvents as SSE: text deltas, tool calls/results, cart, preview, order, done. */
 export function chatRouter() {
   const r = Router();
-  const limiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: "draft-7", legacyHeaders: false, keyGenerator: (req) => req.user?.id ?? req.ip ?? "anon" });
+  const limiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: "draft-7", legacyHeaders: false, keyGenerator: (req) => req.user?.id ?? ipKeyGenerator(req.ip ?? "") });
 
   r.post("/", requireUser, limiter, async (req, res) => {
     const body = chatSchema.parse(req.body);
