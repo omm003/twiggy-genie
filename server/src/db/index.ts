@@ -53,10 +53,13 @@ async function createPgDb(url: string): Promise<Db> {
   // Return COUNT(*) etc. (int8) as numbers; our counts are small.
   pgLib.types.setTypeParser(20, (v: string) => Number(v));
   const needsSsl = !/localhost|127\.0\.0\.1/.test(url) && !/sslmode=disable/.test(url);
+  // TLS with certificate verification (Neon and Supabase have valid certs). sslmode in the
+  // URL is dropped so pg doesn't override this; PG_SSL_NO_VERIFY=true opts out for self-signed setups.
+  const connectionString = url.replace(/([?&])sslmode=[^&]*&?/, "$1").replace(/[?&]$/, "");
   const pool = new pgLib.Pool({
-    connectionString: url,
+    connectionString,
     max: 10,
-    ssl: needsSsl ? { rejectUnauthorized: false } : undefined,
+    ssl: needsSsl ? { rejectUnauthorized: process.env.PG_SSL_NO_VERIFY !== "true" } : undefined,
   });
   return {
     kind: "pg",
