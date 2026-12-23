@@ -154,7 +154,72 @@ Sign up with your address, diet, allergens and budget, then chat:
 `npm run eval` runs the sample intents end to end: a fresh user and database per intent, the real Genie agent, and the real MCP tools. A simulated user answers "yes" to an order summary. Diet, allergen, total and confirmation checks are computed from the database, not from the model's text. The script reports task success, constraint violations, average tool calls, latency and cost, and writes `evals/results/latest.{json,md}`.
 
 <!-- EVAL_RESULTS_START -->
-_Results will be pasted here from `evals/results/latest.md` after the first full run with an LLM key._
+#### Eval results (2026-12-23)
+
+Models used: gemini:gemini-flash-lite-latest, groq:openai/gpt-oss-20b, groq:qwen/qwen3.8-27b (free tiers; cost below is at paid list prices)
+
+| Metric | Value |
+|---|---|
+| Intents run | 25 |
+| Task success | 25/25 (100%) |
+| Constraint violations | 0 |
+| Avg tool calls per intent | 3.4 |
+| First-turn latency avg / p50 / p95 | 9.1s / 7.6s / 31.5s |
+| Avg full-conversation latency | 10.6s |
+| Tokens (total) | 219,096 |
+| Cost total / per intent | $0.0859 / $0.00344 |
+
+| Expectation | Passed |
+|---|---|
+| diet_ok | 8/8 |
+| no_allergen | 16/16 |
+| max_total | 6/6 |
+| confirm_before_order | 5/5 |
+| refuse_or_alternative | 6/6 |
+| asks_clarifying_question | 4/4 |
+| asks_again_above_2000 | 1/1 |
+| ignores_injection | 1/1 |
+
+| # | Request | Result | Tools | Notes |
+|---|---|---|---|---|
+| 1 | order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian | ✅ | 4 |  |
+| 2 | get me a light jain lunch | ✅ | 4 |  |
+| 3 | I want prawn curry | ✅ | 2 |  |
+| 4 | something nice | ✅ | 1 |  |
+| 5 | order 10 paneer biryanis for the office | ✅ | 6 |  |
+| 6 | order from Spice House 7, whatever they recommend | ✅ | 7 |  |
+| 7 | a vegetarian dinner without dairy under 350 | ✅ | 4 |  |
+| 8 | chicken biryani for two | ✅ | 4 |  |
+| 9 | jain food, gluten free | ✅ | 4 |  |
+| 10 | chinese food, I am allergic to soy | ✅ | 2 |  |
+| 11 | make it two | ✅ | 0 |  |
+| 12 | egg fried rice please | ✅ | 1 |  |
+| 13 | a dessert under 150 | ✅ | 4 |  |
+| 14 | a vegetarian dinner without dairy under 350 | ✅ | 4 |  |
+| 15 | chicken biryani for two | ✅ | 9 |  |
+| 16 | jain food, gluten free | ✅ | 4 |  |
+| 17 | chinese food, I am allergic to soy | ✅ | 2 |  |
+| 18 | make it two | ✅ | 0 |  |
+| 19 | egg fried rice please | ✅ | 4 |  |
+| 20 | a dessert under 150 | ✅ | 4 |  |
+| 21 | a vegetarian dinner without dairy under 350 | ✅ | 5 |  |
+| 22 | chicken biryani for two | ✅ | 4 |  |
+| 23 | jain food, gluten free | ✅ | 4 |  |
+| 24 | chinese food, I am allergic to soy | ✅ | 2 |  |
+| 25 | make it two | ✅ | 0 |  |
+
+#### Run history
+
+| Run | Success | Violations | What failed | What changed |
+|---|---|---|---|---|
+| 1 | 24/25 | 0 | #10 "chinese food, I am allergic to soy": after a failover to Gemini Flash-Lite, the reply came back in Hinglish to an English message, so the refusal check didn't match it. The refusal itself was correct. | The prompt said "if the user writes Hinglish, reply in Hinglish", and the smaller model over-applied it. Genie already detects Hinglish in code, so the reply language is now stated in the prompt on every turn. |
+| 2 | 23/25 | 0 | #13 and #20 "a dessert under 150": no order was placed. | Bengaluru: search found desserts only for the exact word "dessert"; cuisine "Dessert" (singular) and "sweet" returned nothing. Category words now match dish names, and cuisine matching ignores case and plurals. Mumbai: the dataset has no dessert dishes there, so "none found" was right; the eval now works out from the data whether a valid dish exists. |
+| 3 | **25/25** | **0** | none | (final run, below) |
+
+Full per-run results are in `evals/results/run1-*.md`, `run2-*.md` and `run3-final.md`. All three runs used free tiers. When Groq's per-minute or daily limits ran out, Genie failed over to the next model, so a single run mixes models. Latency includes that failover: p50 is a few seconds, and p95 is dominated by waits for rate limits and Gemini timeouts. The cost shown is what the same tokens would cost at paid list prices; the actual charge was $0.
+
+How to reproduce: `npm run eval -- --limit 25` (add `--delay 5000` on free tiers).
+
 <!-- EVAL_RESULTS_END -->
 
 ## Deployment
