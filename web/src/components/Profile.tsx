@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { CITIES, DIETS, STATUS_LABEL, api, type Order, type Profile } from "../api";
-import { AllergenPicker, Field, inputCls } from "./Auth";
+import { AllergenPicker, BudgetInput, Field, budgetError, inputCls } from "./Auth";
 
 interface TokenRow {
   token_prefix: string;
@@ -16,7 +16,7 @@ export function ProfilePanel({ profile, onSaved, onClose }: { profile: Profile; 
     address_line: profile.address.line,
     diet: profile.diet,
     allergens: profile.allergens,
-    budget: profile.budget,
+    budget: String(profile.budget),
   });
   const [msg, setMsg] = useState<string | null>(null);
   const [tokens, setTokens] = useState<TokenRow[]>([]);
@@ -32,7 +32,9 @@ export function ProfilePanel({ profile, onSaved, onClose }: { profile: Profile; 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     try {
-      const r = await api<{ user: Profile }>("/api/me", { method: "PATCH", json: form });
+      const bad = budgetError(form.budget);
+      if (bad) throw new Error(bad);
+      const r = await api<{ user: Profile }>("/api/me", { method: "PATCH", json: { ...form, budget: Number(form.budget) } });
       onSaved(r.user);
       setMsg("Saved. Genie will use this from your next message.");
     } catch (err) {
@@ -89,7 +91,7 @@ export function ProfilePanel({ profile, onSaved, onClose }: { profile: Profile; 
                 </select>
               </Field>
               <Field label="Default budget (₹)">
-                <input className={inputCls} type="number" value={form.budget} onChange={(e) => setForm({ ...form, budget: Number(e.target.value) })} />
+                <BudgetInput value={form.budget} onChange={(v) => setForm({ ...form, budget: v })} />
               </Field>
             </div>
             <Field label="Delivery address">

@@ -33,6 +33,33 @@ export function Field({ label, children }: { label: string; children: React.Reac
 
 export const inputCls = "w-full rounded-lg border border-stone-300 bg-white px-3 py-2 outline-none focus:border-brand focus:ring-2 focus:ring-orange-100";
 
+/** Digits only, no leading zeros. Kept as a string while typing so clearing the field doesn't leave a 0 behind. */
+export function cleanBudget(raw: string): string {
+  return raw.replace(/\D/g, "").replace(/^0+/, "").slice(0, 6);
+}
+
+/** Returns an error message, or null if the budget is usable. */
+export function budgetError(budget: string): string | null {
+  const n = Number(budget);
+  if (!budget) return "Enter a default budget.";
+  if (n < 50) return "Budget must be at least ₹50.";
+  if (n > 100000) return "Budget can be at most ₹1,00,000.";
+  return null;
+}
+
+export function BudgetInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <input
+      className={inputCls}
+      type="text"
+      inputMode="numeric"
+      placeholder="500"
+      value={value}
+      onChange={(e) => onChange(cleanBudget(e.target.value))}
+    />
+  );
+}
+
 export function AuthScreen({ onAuthed }: { onAuthed: (p: Profile) => void }) {
   const [mode, setMode] = useState<"login" | "signup">("signup");
   const [form, setForm] = useState({
@@ -43,7 +70,7 @@ export function AuthScreen({ onAuthed }: { onAuthed: (p: Profile) => void }) {
     address_line: "",
     diet: "veg" as Profile["diet"],
     allergens: [] as string[],
-    budget: 500,
+    budget: "500",
   });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -54,7 +81,11 @@ export function AuthScreen({ onAuthed }: { onAuthed: (p: Profile) => void }) {
     setBusy(true);
     setError(null);
     try {
-      const body = mode === "login" ? { email: form.email, password: form.password } : form;
+      if (mode === "signup") {
+        const bad = budgetError(form.budget);
+        if (bad) throw new Error(bad);
+      }
+      const body = mode === "login" ? { email: form.email, password: form.password } : { ...form, budget: Number(form.budget) };
       const res = await api<{ token: string; user: Profile }>(`/api/auth/${mode}`, { method: "POST", json: body });
       auth.set(res.token);
       onAuthed(res.user);
@@ -108,7 +139,7 @@ export function AuthScreen({ onAuthed }: { onAuthed: (p: Profile) => void }) {
                 </select>
               </Field>
               <Field label="Default budget (₹)">
-                <input className={inputCls} type="number" min={50} max={100000} value={form.budget} onChange={(e) => set("budget", Number(e.target.value))} />
+                <BudgetInput value={form.budget} onChange={(v) => set("budget", v)} />
               </Field>
             </div>
             <Field label="Delivery address">
