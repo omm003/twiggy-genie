@@ -10,3 +10,4 @@ evals/results/*.jsonl
 .DS_Store
 .vscode/
 scratch/
+evals/results/latest.*
