@@ -11,7 +11,7 @@ import { db } from "../db/index.js";
 import { AppError } from "../domain/errors.js";
 import { checkDish, normalizeAllergens } from "../domain/diet.js";
 import { haversineKm } from "../domain/geo.js";
-import { addToCart, clearCart, viewCart } from "./cart.js";
+import { addToCart, viewCart } from "./cart.js";
 import { getDish, getRestaurant, isOpenNow, publicDish, publicRestaurant, type DishRow } from "./catalog.js";
 import { getUser, type User } from "./users.js";
 
@@ -131,7 +131,7 @@ export async function mergeGroup(host: User, code: string) {
     merged.set(i.dish_id, m);
   }
   await db().tx(async () => {
-    await clearCart(host);
+    // Host's own items at the same restaurant stay; a cart from another restaurant is replaced.
     for (const [dish_id, m] of merged) {
       await addToCart(host, { dish_id, quantity: m.quantity, replace_cart: true, added_by: [...m.names].join(", ").slice(0, 120) });
     }
