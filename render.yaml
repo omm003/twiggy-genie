@@ -1,5 +1,6 @@
-# Render blueprint: one Docker web service. Set DATABASE_URL to a Neon/Supabase
-# Postgres URL and LLM_API_KEY in the dashboard (they are marked sync: false).
+# Render blueprint: one Docker web service. In the dashboard, set DATABASE_URL
+# (Neon/Supabase Postgres), LLM_API_KEY and optionally GEMINI_API_KEY. The public
+# URL comes from Render's RENDER_EXTERNAL_URL automatically.
 services:
   - type: web
     name: twiggy-genie
@@ -7,8 +8,6 @@ services:
     plan: free
     healthCheckPath: /health
     envVars:
-      - key: PUBLIC_URL
-        sync: false
       - key: DATABASE_URL
         sync: false
       - key: LLM_API_KEY

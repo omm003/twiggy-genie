@@ -16,7 +16,7 @@ function bool(name: string, fallback: boolean): boolean {
 
 export const config = {
   port: num("PORT", 3000),
-  publicUrl: process.env.PUBLIC_URL || `http://localhost:${num("PORT", 3000)}`,
+  publicUrl: process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || `http://localhost:${num("PORT", 3000)}`,
   databaseUrl: process.env.DATABASE_URL || "",
   pgliteDir: process.env.PGLITE_DIR || ".pglite",
   evalTokenEnabled: bool("EVAL_TOKEN_ENABLED", true),
