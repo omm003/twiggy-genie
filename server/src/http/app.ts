@@ -6,6 +6,7 @@ import { ZodError } from "zod";
 import { AppError } from "../domain/errors.js";
 import { apiRouter } from "./api.js";
 import { mcpRouter } from "../mcp/http.js";
+import { chatRouter } from "./chat.js";
 
 const WEB_DIST = fileURLToPath(new URL("../../../dist/", import.meta.url));
 
@@ -31,6 +32,7 @@ export function createApp() {
   app.use(express.json({ limit: "100kb" }));
 
   app.get("/health", (_req, res) => res.json({ ok: true }));
+  app.use("/api/chat", chatRouter());
   app.use("/api", apiRouter());
   app.use("/mcp", mcpRouter());
 
