@@ -65,6 +65,7 @@ CREATE INDEX IF NOT EXISTS dishes_restaurant_idx ON dishes(restaurant_id);
 CREATE TABLE IF NOT EXISTS carts (
   user_id         TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   restaurant_id   TEXT REFERENCES restaurants(id),
+  avoid_allergens TEXT[] NOT NULL DEFAULT '{}',
   version         INTEGER NOT NULL DEFAULT 0,
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
