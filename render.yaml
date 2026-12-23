@@ -13,10 +13,14 @@ services:
         sync: false
       - key: LLM_API_KEY
         sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
       - key: LLM_BASE_URL
         value: https://api.groq.com/openai/v1
       - key: LLM_MODEL
-        value: llama-3.3-70b-versatile
+        value: openai/gpt-oss-120b
       - key: SIM_STAGE_SECONDS
         value: "20"
       - key: EVAL_TOKEN_ENABLED

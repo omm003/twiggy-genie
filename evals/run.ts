@@ -19,7 +19,7 @@ import { openDb, setDb, db } from "../server/src/db/index.js";
 import { seedCatalog } from "../server/src/db/seed.js";
 import { createUser, type User } from "../server/src/services/users.js";
 import { runTurn, type TurnResult } from "../server/src/agent/genie.js";
-import { costUsd, getDefaultLlm } from "../server/src/agent/llm.js";
+import { getDefaultLlm } from "../server/src/agent/llm.js";
 import { checkDish, effectiveAllergens, normalizeAllergens, normalizeDiet } from "../server/src/domain/diet.js";
 import { config } from "../server/src/config.js";
 
@@ -199,7 +199,8 @@ async function runIntent(intent: Intent) {
     first_turn_latency_ms: firstTurn.latency_ms,
     total_latency_ms: turns.reduce((s, t) => s + t.result.latency_ms, 0),
     usage,
-    cost_usd: costUsd(usage),
+    cost_usd: turns.reduce((s, t) => s + t.result.cost_usd, 0),
+    models: [...new Set(turns.map((t) => t.result.model).filter((m) => m && m !== "none"))],
     order_total: orders[0]?.total ?? null,
   };
 }
@@ -211,7 +212,8 @@ async function main() {
   const delay = Number(arg("delay") ?? 0);
   const selected = ids ? intents.filter((i) => ids.includes(i.id)) : intents.slice(0, limit);
   const llm = getDefaultLlm();
-  console.log(`Running ${selected.length} intents against ${llm.model} (${config.llm.baseUrl})\n`);
+  const chain = await llm.describe();
+  console.log(`Running ${selected.length} intents. Model chain: ${chain.map((c) => c.model).join(" ? ")}\n`);
 
   const results: any[] = [];
   for (const intent of selected) {
@@ -245,8 +247,8 @@ async function main() {
   const p95 = lat[Math.min(lat.length - 1, Math.floor(lat.length * 0.95))] ?? 0;
   const totalCost = results.reduce((s, r) => s + r.cost_usd, 0);
   const summary = {
-    model: llm.model,
-    base_url: config.llm.baseUrl,
+    model_chain: chain.map((c) => c.model),
+    models_used: [...new Set(results.flatMap((r) => r.models ?? []))],
     ran_at: new Date().toISOString(),
     intents: n,
     task_success: ok,
@@ -271,7 +273,9 @@ async function main() {
   }
 
   const md = [
-    `### Eval results (${summary.ran_at.slice(0, 10)}, ${summary.model})`,
+    `### Eval results (${summary.ran_at.slice(0, 10)})`,
+    "",
+    `Models used: ${summary.models_used.join(", ") || "none"} (free tiers; cost below is at paid list prices)`,
     "",
     "| Metric | Value |",
     "|---|---|",

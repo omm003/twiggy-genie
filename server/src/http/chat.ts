@@ -2,7 +2,7 @@ import { Router } from "express";
 import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { runTurn, type GenieEvent } from "../agent/genie.js";
-import { LlmNotConfiguredError } from "../agent/llm.js";
+import { AllModelsBusyError, LlmNotConfiguredError, getDefaultLlm } from "../agent/llm.js";
 import { resetSession } from "../agent/session.js";
 import { requireUser, user } from "./auth.js";
 
@@ -32,7 +32,7 @@ export function chatRouter() {
       send({
         type: "error",
         message:
-          err instanceof LlmNotConfiguredError
+          err instanceof LlmNotConfiguredError || err instanceof AllModelsBusyError
             ? err.message
             : (err as { status?: number }).status === 429
               ? "Genie is over the model provider's rate limit (free tier). Please wait a few seconds and try again."
@@ -40,6 +40,14 @@ export function chatRouter() {
       });
     }
     res.end();
+  });
+
+  r.get("/models", requireUser, async (_req, res) => {
+    try {
+      res.json({ chain: await getDefaultLlm().describe() });
+    } catch (err) {
+      res.json({ chain: [], error: (err as Error).message });
+    }
   });
 
   r.post("/reset", requireUser, (req, res) => {
