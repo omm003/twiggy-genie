@@ -41,6 +41,19 @@ describe("search", () => {
     }
   });
 
+  it("finds dishes by category word and lenient cuisine name", async () => {
+    const u = await makeUser({ city: "Bengaluru", diet: "veg", allergens: ["tree_nut"] });
+    for (const f of [{ query: "dessert" }, { query: "sweets" }, { cuisine: "Dessert" }]) {
+      const res = await searchRestaurants(u, { ...f, max_price: 150 });
+      expect(res.count).toBeGreaterThan(0);
+      for (const r of res.restaurants) {
+        expect(r.top_matches[0].name).toMatch(/rasmalai|custard|chikki|gulab|jamun|brownie/i);
+        expect(r.top_matches[0].price).toBeLessThanOrEqual(150);
+        expect(r.top_matches[0].allergens).not.toContain("tree_nut");
+      }
+    }
+  });
+
   it("hides closed restaurants unless asked", async () => {
     const u = await makeUser({ city: "Bengaluru" });
     const open = await searchRestaurants(u, { limit: 20 });

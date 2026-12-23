@@ -138,6 +138,29 @@ function singular(w: string) {
   return w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w;
 }
 
+/**
+ * Food categories people ask for that are not words in dish names. A dish
+ * belongs to the category if its name matches; this is what makes "a dessert
+ * under 150" find Gulab Jamun at a North Indian place, not just restaurants
+ * whose cuisine is "Desserts".
+ */
+const CATEGORIES: Array<[RegExp, RegExp]> = [
+  [/^(dessert|desert|sweet|sweets|mithai|meetha|mitha)$/, /rasmalai|custard|chikki|gulab|jamun|brownie|kheer|halwa|kulfi|ice cream/i],
+  [/^(snack|snacks|nashta|chaat)$/, /chaat|puri|pav|vada|dabeli|bhel|roll|manchurian/i],
+  [/^(breakfast|tiffin)$/, /idli|dosa|upma|vada|paratha|pongal/i],
+];
+
+/** The dish-name pattern for a category word ("dessert", "sweets", "snack"), or null. */
+export function categoryPattern(word: string): RegExp | null {
+  return CATEGORIES.find(([trigger]) => trigger.test(singular(word.trim().toLowerCase())))?.[1] ?? null;
+}
+
+/** "Dessert", "desserts", "south-indian" all match the catalogue's cuisine names. */
+function sameCuisine(a: string, b: string) {
+  const norm = (s: string) => singular(s.toLowerCase().replace(/[^a-z]+/g, " ").trim().replace(/\s+/g, " "));
+  return norm(a) === norm(b);
+}
+
 export async function searchRestaurants(user: User, f: SearchFilters) {
   const city = f.city ? normalizeCity(f.city) : user.city;
   if (!city) throw new AppError("VALIDATION", `Twiggy does not deliver in "${f.city}".`);
@@ -161,14 +184,18 @@ export async function searchRestaurants(user: User, f: SearchFilters) {
       .split(/[^a-z0-9]+/)
       .map(singular),
   );
+  const categories: RegExp[] = [];
   for (const w of queryWords(f.query).map(singular)) {
-    if (/^(spicy|spice|hot|teekha|tikha|fiery)$/.test(w)) f = { ...f, min_spice: Math.max(f.min_spice ?? 0, 4) };
+    const category = CATEGORIES.find(([trigger]) => trigger.test(w));
+    if (category) categories.push(category[1]);
+    else if (/^(spicy|spice|hot|teekha|tikha|fiery)$/.test(w)) f = { ...f, min_spice: Math.max(f.min_spice ?? 0, 4) };
     else if (/^(mild|bland)$/.test(w)) f = { ...f, max_spice: Math.min(f.max_spice ?? 5, 2) };
     else if (/^(veg|vegetarian)$/.test(w) && !vocabulary.has(w)) f = { ...f, veg_only: true };
     else if (vocabulary.has(w) || [...vocabulary].some((v) => v.startsWith(w) && w.length >= 4)) words.push(w);
     else ignored_words.push(w);
   }
   words = [...new Set(words)];
+  const cuisineCategory = f.cuisine ? (CATEGORIES.find(([trigger]) => trigger.test(singular(f.cuisine!.trim().toLowerCase())))?.[1] ?? null) : null;
   const byRestaurant = new Map<string, DishRow[]>();
   for (const d of dishes) {
     const list = byRestaurant.get(d.restaurant_id) ?? [];
@@ -181,7 +208,12 @@ export async function searchRestaurants(user: User, f: SearchFilters) {
   for (const r of restaurants) {
     const open = isOpenNow(r);
     if (!open && !f.include_closed) continue;
-    if (f.cuisine && r.cuisine.toLowerCase() !== f.cuisine.trim().toLowerCase()) continue;
+    let dishMustMatch: RegExp | null = null;
+    if (f.cuisine && !sameCuisine(r.cuisine, f.cuisine)) {
+      // "Desserts" as a cuisine also means dessert dishes anywhere, not only at dessert restaurants.
+      if (!cuisineCategory) continue;
+      dishMustMatch = cuisineCategory;
+    }
     if (f.min_rating !== undefined && r.rating < f.min_rating) continue;
     const distance = haversineKm(user, r);
     const restaurantText = `${r.name} ${r.cuisine}`.toLowerCase();
@@ -200,13 +232,16 @@ export async function searchRestaurants(user: User, f: SearchFilters) {
       const eta = etaMinutes(d.prep_minutes, distance);
       if (f.max_eta_minutes !== undefined && eta > f.max_eta_minutes) continue;
       let score = 0;
-      if (words.length) {
-        const dishText = d.name.toLowerCase();
+      const dishText = d.name.toLowerCase();
+      if (dishMustMatch && !dishMustMatch.test(dishText)) continue;
+      const inCategory = categories.some((re) => re.test(dishText));
+      if (words.length || categories.length) {
         const dishHits = words.filter((w) => dishText.includes(w)).length;
         const placeHits = words.filter((w) => !dishText.includes(w) && restaurantText.includes(w)).length;
-        if (dishHits + placeHits === 0) continue;
-        // Words in the dish name count fully; words only in the restaurant name or cuisine count a little.
-        score = dishHits / words.length + (0.25 * placeHits) / words.length;
+        if (dishHits + placeHits === 0 && !inCategory) continue;
+        // Words in the dish name and category matches count fully; words only in the restaurant name or cuisine count a little.
+        const terms = words.length + (categories.length ? 1 : 0);
+        score = (dishHits + (inCategory ? 1 : 0)) / terms + (0.25 * placeHits) / terms;
       }
       matches.push({ ...d, score, eta });
     }
@@ -226,7 +261,7 @@ export async function searchRestaurants(user: User, f: SearchFilters) {
   const sort = f.sort ?? "relevance";
   // Relevance always comes first when there is a query; the sort key breaks ties.
   results.sort((a, b) => {
-    if (words.length && Math.abs(b.score - a.score) > 1e-9) return b.score - a.score;
+    if ((words.length || categories.length) && Math.abs(b.score - a.score) > 1e-9) return b.score - a.score;
     if (sort === "rating") return b.restaurant.rating - a.restaurant.rating;
     if (sort === "eta") return a.fastest - b.fastest;
     if (sort === "price") return a.cheapest - b.cheapest;
