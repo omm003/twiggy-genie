@@ -11,6 +11,10 @@ import { getMenu, searchRestaurants } from "../services/catalog.js";
 import { addToCart, clearCart, updateCartItem, viewCart } from "../services/cart.js";
 import { cancelOrder, placeOrder, previewOrder, trackOrder } from "../services/orders.js";
 import { getUser, publicProfile, type User } from "../services/users.js";
+import { getUsual } from "../services/memory.js";
+import { getSuggestions } from "../services/suggestions.js";
+import { createGroup, mergeGroup } from "../services/groups.js";
+import { z } from "zod";
 import * as out from "./outputs.js";
 import { config } from "../config.js";
 
@@ -190,5 +194,59 @@ export function createMcpServer(userId: string): McpServer {
     handler(userId, async (user) => publicProfile(user)),
   );
 
+  server.registerTool(
+    "get_usual_order",
+    {
+      title: "Usual order",
+      description:
+        "The user's most-ordered restaurant and dishes from past orders, re-checked against today's diet and allergens (still_suitable). Use it to offer 'your usual from X?'.",
+      inputSchema: {},
+      outputSchema: out.usualOut,
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    handler(userId, (user) => getUsual(user)),
+  );
+
+  server.registerTool(
+    "get_suggestions",
+    {
+      title: "Suggestions",
+      description: "Dish ideas for the time of day (IST) and the current weather in the user's city, filtered by their diet and allergens.",
+      inputSchema: {},
+      outputSchema: out.suggestionsOut,
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    handler(userId, (user) => getSuggestions(user)),
+  );
+
+  server.registerTool(
+    "start_group_order",
+    {
+      title: "Start group order",
+      description:
+        "Open a shared group cart for one restaurant. Friends add dishes from share_url; the host's diet and allergens apply to every item. Check it out with checkout_group_order.",
+      inputSchema: { restaurant_id: s.restaurantId },
+      outputSchema: out.groupOut,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    handler(userId, async (user, args: { restaurant_id: string }) => withShareUrl(await createGroup(user, args.restaurant_id))),
+  );
+
+  server.registerTool(
+    "checkout_group_order",
+    {
+      title: "Check out group order",
+      description: "Lock a group order and move its items into the host's cart. Then use preview_order and confirm with the user as usual.",
+      inputSchema: { code: z.string().max(40) },
+      outputSchema: out.cartOut,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    handler(userId, (user, args: { code: string }) => mergeGroup(user, args.code)),
+  );
+
   return server;
+}
+
+export function withShareUrl<T extends { code: string }>(g: T) {
+  return { ...g, share_url: `${config.publicUrl}/group/${g.code}` };
 }

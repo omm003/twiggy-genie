@@ -119,3 +119,47 @@ export const profileOut = {
   allergens: z.array(z.string()),
   budget: z.number(),
 };
+
+export const usualOut = {
+  has_history: z.boolean(),
+  order_count: z.number(),
+  usual: z
+    .looseObject({
+      restaurant_id: z.string(),
+      restaurant_name: z.string(),
+      is_open: z.boolean(),
+      times_ordered: z.number(),
+      dishes: z.array(
+        z.looseObject({ dish_id: z.string(), name: z.string(), price: z.number(), times_ordered: z.number(), usual_quantity: z.number(), still_suitable: z.boolean() }),
+      ),
+    })
+    .nullable(),
+  last_order: z.looseObject({ order_id: z.string(), restaurant_id: z.string(), total: z.number(), placed_at: z.string() }).nullable(),
+};
+
+export const suggestionsOut = {
+  time_of_day: z.enum(["breakfast", "lunch", "evening_snack", "dinner", "late_night"]),
+  weather: z.object({ temperature_c: z.number(), raining: z.boolean(), description: z.string() }).nullable(),
+  reason: z.string(),
+  suggestions: z.array(
+    z.object({
+      restaurant_id: z.string(),
+      restaurant_name: z.string(),
+      dish_id: z.string(),
+      dish_name: z.string(),
+      price: z.number(),
+      eta_minutes: z.number(),
+      spice_level: z.number(),
+    }),
+  ),
+};
+
+export const groupOut = {
+  code: z.string(),
+  share_url: z.string(),
+  status: z.enum(["OPEN", "LOCKED"]),
+  expires_at: z.string(),
+  restaurant: restaurantOut,
+  items: z.array(z.looseObject({ guest_name: z.string(), dish_id: z.string(), quantity: z.number() })),
+  total: z.number(),
+};

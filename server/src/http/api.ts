@@ -17,6 +17,11 @@ import {
   verifyPassword,
 } from "../services/users.js";
 import { requireUser, user } from "./auth.js";
+import { z } from "zod";
+import { getUsual } from "../services/memory.js";
+import { getSuggestions } from "../services/suggestions.js";
+import { addGroupItem, createGroup, getGroupView, mergeGroup, removeGroupItem } from "../services/groups.js";
+import { withShareUrl } from "../mcp/server.js";
 
 const authLimiter = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: "draft-7", legacyHeaders: false });
 const evalLimiter = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: "draft-7", legacyHeaders: false });
@@ -171,6 +176,37 @@ export function apiRouter() {
   });
   r.post("/orders/:id/cancel", requireUser, async (req, res) => {
     res.json(await cancelOrder(user(req), { order_id: String(req.params.id), reason: req.body?.reason }));
+  });
+
+  // ---- Memory and suggestions ----
+  r.get("/usual", requireUser, async (req, res) => {
+    res.json(await getUsual(user(req)));
+  });
+  r.get("/suggestions", requireUser, async (req, res) => {
+    res.json(await getSuggestions(user(req)));
+  });
+
+  // ---- Group orders: the share code is the capability for guests ----
+  const groupLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: "draft-7", legacyHeaders: false });
+  r.post("/groups", requireUser, async (req, res) => {
+    const { restaurant_id } = z.object({ restaurant_id: s.restaurantId }).parse(req.body);
+    res.status(201).json(withShareUrl(await createGroup(user(req), restaurant_id)));
+  });
+  r.get("/groups/:code", groupLimiter, async (req, res) => {
+    res.json(withShareUrl(await getGroupView(String(req.params.code))));
+  });
+  r.post("/groups/:code/items", groupLimiter, async (req, res) => {
+    const body = z
+      .object({ guest_name: z.string().min(1).max(40), dish_id: s.dishId, quantity: z.number().int().min(1).max(10).optional(), guest_allergens: s.allergenList.optional() })
+      .parse(req.body);
+    res.json(withShareUrl(await addGroupItem(String(req.params.code), body)));
+  });
+  r.delete("/groups/:code/items/:id", groupLimiter, async (req, res) => {
+    const guest = z.string().min(1).max(40).parse(req.query.guest_name);
+    res.json(withShareUrl(await removeGroupItem(String(req.params.code), Number(req.params.id), guest)));
+  });
+  r.post("/groups/:code/checkout", requireUser, async (req, res) => {
+    res.json(await mergeGroup(user(req), String(req.params.code)));
   });
 
   return r;
