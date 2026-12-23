@@ -107,6 +107,20 @@ describe("genie guardrails in code", () => {
     expect(await db().query("SELECT id FROM orders WHERE user_id = $1", [u.id])).toHaveLength(0);
   });
 
+  it("a tapped dish card adds and previews in code, with the same guards", async () => {
+    const u = await makeUser({ diet: "veg" });
+    const c = conv();
+    const llm = scripted([]);
+    const ok = await runTurn({ user: u, conversationId: c, text: "Add 1 × Mysore Masala Dosa (D0001) from Chaat Hub 1", llm });
+    expect(llm.calls).toBe(0);
+    expect(ok.preview?.total).toBe(343);
+    const blocked = await runTurn({ user: u, conversationId: c, text: "Add 1 × Chettinad Chicken (D0002) from Chaat Hub 1", llm });
+    expect(blocked.tools[0]).toMatchObject({ name: "add_to_cart", ok: false });
+    const summary = await runTurn({ user: u, conversationId: c, text: "Show me the order summary", llm });
+    expect(summary.preview?.total).toBe(343);
+    expect(llm.calls).toBe(0);
+  });
+
   it("asks again above ₹2,000 before placing", async () => {
     const u = await makeUser({ diet: "veg", budget: 400 });
     const c = conv();

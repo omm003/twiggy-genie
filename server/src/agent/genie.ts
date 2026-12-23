@@ -15,7 +15,7 @@ import { checkDish, dietLabel, type Allergen } from "../domain/diet.js";
 import { config } from "../config.js";
 import { getDish } from "../services/catalog.js";
 import type { User } from "../services/users.js";
-import { getDefaultLlm, type ChatMessage, type Llm } from "./llm.js";
+import { costUsd, getDefaultLlm, type ChatMessage, type Llm } from "./llm.js";
 import { clarificationNeeded, isAffirmative, isNegative, parseConstraints, stricterDiet } from "./nlu.js";
 import { getSession, type Session } from "./session.js";
 import { CART_MUTATING, McpBridge, compactForModel, modelTools, type ToolOutcome } from "./tools.js";
@@ -28,8 +28,21 @@ export type GenieEvent =
   | { type: "cart"; cart: Record<string, any> }
   | { type: "preview"; preview: Record<string, any> }
   | { type: "order"; order: Record<string, any> }
+  | { type: "options"; options: DishOption[] }
   | { type: "constraints"; constraints: { avoid: Allergen[]; diet: string; maxTotal?: number; maxEta?: number } }
-  | { type: "done"; reply: string; usage: { input: number; output: number }; tool_calls: number; latency_ms: number; model: string };
+  | { type: "done"; reply: string; usage: { input: number; output: number }; cost_usd: number; tool_calls: number; latency_ms: number; model: string };
+
+export interface DishOption {
+  dish_id: string;
+  name: string;
+  price: number;
+  eta_minutes: number;
+  spice_level: number;
+  veg_type: string;
+  rating: number;
+  restaurant_id: string;
+  restaurant_name: string;
+}
 
 export interface ToolTrace {
   name: string;
@@ -43,6 +56,8 @@ export interface TurnResult {
   reply: string;
   tools: ToolTrace[];
   usage: { input: number; output: number };
+  cost_usd: number;
+  model: string;
   latency_ms: number;
   preview: Record<string, any> | null;
   order: Record<string, any> | null;
@@ -50,6 +65,9 @@ export interface TurnResult {
 }
 
 const MAX_STEPS = 8;
+/** What the UI sends when a dish card is tapped, e.g. "Add 1 × Masala Dosa (D0001) from Chaat Hub 1". */
+const DIRECT_ADD_RE = /^add (?:(\d{1,2}) ?[×x] )?.*\((D\d{4})\)/i;
+const SUMMARY_RE = /^(show|see|review|view)\b.{0,30}\b(summary|order|cart)\b|^(checkout|check out|summary)$|\bshow me the summary\b/i;
 const HINGLISH = /\b(haan|nahi|kar do|karo|chahiye|mujhe|kuch|khana|bhai|yaar|thik|theek|accha|acha|kya|hai|mein|aur|bhi|wala|wali)\b/i;
 
 function summarize(name: string, out: ToolOutcome): string {
@@ -122,6 +140,8 @@ export async function runTurn({ user, conversationId, text, emit = () => undefin
   let reply = "";
   let askedClarification = false;
   let endsOnConfirmation = false;
+  let costUsdTotal = 0;
+  let optionsShown = false;
   let modelName = "none";
   const hinglish = HINGLISH.test(text);
   const turnMessages: ChatMessage[] = [{ role: "user", content: text }];
@@ -154,6 +174,23 @@ export async function runTurn({ user, conversationId, text, emit = () => undefin
       preview = d;
       const { confirmation_id: _hidden, ...shown } = d;
       emit({ type: "preview", preview: shown });
+    }
+    if (out.ok && name === "search_restaurants") {
+      // Tappable dish cards for the UI, filtered by in-chat constraints too.
+      const diet = stricterDiet(user.diet, s.diet);
+      const avoid = [...user.allergens, ...s.avoid];
+      const options: DishOption[] = [];
+      for (const r of out.data!.restaurants) {
+        for (const m of r.top_matches) {
+          if (options.length >= 6 || options.filter((o) => o.restaurant_id === r.id).length >= 2) break;
+          if (!checkDish(m, diet, avoid).ok || (s.maxTotal && m.price > s.maxTotal)) continue;
+          options.push({ dish_id: m.id, name: m.name, price: m.price, eta_minutes: m.eta_minutes, spice_level: m.spice_level, veg_type: m.veg_type, rating: m.rating, restaurant_id: r.id, restaurant_name: r.name });
+        }
+      }
+      if (options.length) {
+        optionsShown = true;
+        emit({ type: "options", options });
+      }
     }
     if (out.ok && (name === "place_order" || name === "cancel_order")) {
       order = out.data!;
@@ -236,6 +273,26 @@ export async function runTurn({ user, conversationId, text, emit = () => undefin
       say(hinglish ? "Abhi confirm karne ke liye kuch nahi hai. Kya mangwana hai?" : "There's nothing waiting for confirmation yet. What would you like to order?");
       return await finish();
     }
+    const direct = DIRECT_ADD_RE.exec(text.trim());
+    if (direct) {
+      // Tapped a dish card: add it in code (same guards as the model path), then preview.
+      const quantity = Number(direct[1] ?? 1);
+      const added = await guardedCall("add_to_cart", JSON.stringify({ dish_id: direct[2], quantity, replace_cart: true }), `g_add_${Date.now()}`);
+      if (!added.ok) {
+        const alts = added.error?.details?.alternatives as Array<{ name: string; price: number }> | undefined;
+        say(`I can't add that: ${added.error!.message}${alts?.length ? ` Safe picks there: ${alts.map((a) => `${a.name} (₹${a.price})`).join(", ")}.` : ""}`);
+        return await finish();
+      }
+      const p = await run("preview_order", {}, "genie");
+      say(p.ok ? previewSummary(p.data!, hinglish) : `Added. ${p.error!.message}`);
+      return await finish();
+    }
+    if (!cartEmpty && SUMMARY_RE.test(text.trim())) {
+      // "Show me the summary" / "checkout": code previews directly, no model call needed.
+      const p = await run("preview_order", {}, "genie");
+      say(p.ok ? previewSummary(p.data!, hinglish) : `I can't prepare the summary: ${p.error!.message}`);
+      return await finish();
+    }
     const need = clarificationNeeded(text, { cartEmpty, hasHistory: s.messages.length > 0 });
     if (need === "referential") {
       askedClarification = true;
@@ -264,9 +321,23 @@ export async function runTurn({ user, conversationId, text, emit = () => undefin
     let mutatedSincePreview = false;
     let finalText = "";
     for (let step = 0; step < MAX_STEPS; step++) {
-      const res = await activeLlm.chat({ messages, tools: toolDefs, onText: (d) => emit({ type: "text", delta: d }) });
+      let res: Awaited<ReturnType<Llm["chat"]>>;
+      try {
+        res = await activeLlm.chat({ messages, tools: toolDefs, onText: (d) => emit({ type: "text", delta: d }) });
+      } catch (err) {
+        // If the cart already changed this turn, finish with a code-written summary instead of an error.
+        if (!mutatedSincePreview && !preview) throw err;
+        console.warn("[genie] model failed mid-turn, finishing from code:", (err as Error).message);
+        if (preview && !mutatedSincePreview) {
+          finalText = previewSummary(preview, hinglish);
+          emit({ type: "text", delta: finalText });
+        }
+        break;
+      }
       usage.input += res.usage.input;
       usage.output += res.usage.output;
+      modelName = res.model ?? activeLlm.model;
+      costUsdTotal += costUsd(res.usage, modelName);
       if (!res.toolCalls.length) {
         finalText = res.content;
         break;
@@ -306,6 +377,17 @@ export async function runTurn({ user, conversationId, text, emit = () => undefin
       if (step === MAX_STEPS - 1) finalText = "I've gathered what I can. Could you tell me which option you'd prefer?";
     }
     reply += finalText;
+    if (!reply.trim() && !mutatedSincePreview) {
+      // Never leave the user with an empty bubble.
+      finalText = optionsShown
+        ? hinglish
+          ? "Yeh kuch options hain, kisi par tap kijiye ya bataiye kaunsa chahiye."
+          : "Here are some options. Tap one, or tell me which you'd like."
+        : hinglish
+          ? "Maaf kijiye, samajh nahi paaya. Thoda aur bataiye?"
+          : "Sorry, I couldn't work that out. Could you say it another way?";
+      say(finalText);
+    }
 
     // ---- 5. Always show a preview after cart changes (code fallback) ----
     if (mutatedSincePreview) {
@@ -413,8 +495,8 @@ export async function runTurn({ user, conversationId, text, emit = () => undefin
     const cart = await bridge.call("view_cart", {});
     if (cart.ok) emit({ type: "cart", cart: cart.data! });
     const latency_ms = Date.now() - started;
-    emit({ type: "done", reply, usage, tool_calls: tools.length, latency_ms, model: modelName });
-    return { reply, tools, usage, latency_ms, preview, order, asked_clarification: askedClarification };
+    emit({ type: "done", reply, usage, cost_usd: costUsdTotal, tool_calls: tools.length, latency_ms, model: modelName });
+    return { reply, tools, usage, cost_usd: costUsdTotal, model: modelName, latency_ms, preview, order, asked_clarification: askedClarification };
   }
 }
 

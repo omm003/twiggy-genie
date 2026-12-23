@@ -37,8 +37,10 @@ export function CartPanel({ cart, constraints, onCart, onAsk, busy }: Props) {
     setError(null);
     try {
       const g = await api<{ code: string; share_url: string }>("/api/groups", { method: "POST", json: { restaurant_id: cart.restaurant.id } });
-      setGroup(g);
-      await navigator.clipboard?.writeText(g.share_url).catch(() => undefined);
+      // Link to wherever this app is being served from (dev server, LAN, or the deployment).
+      const share_url = `${window.location.origin}/group/${g.code}`;
+      setGroup({ code: g.code, share_url });
+      await navigator.clipboard?.writeText(share_url).catch(() => undefined);
     } catch (e) {
       setError((e as Error).message);
     }

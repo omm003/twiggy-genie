@@ -102,6 +102,9 @@ function Main({ profile, setProfile, onLogout }: { profile: Profile; setProfile:
           case "cart":
             setCart(d.cart);
             break;
+          case "options":
+            patch((a) => ({ ...a, options: d.options }));
+            break;
           case "preview":
             patch((a) => ({ ...a, preview: d.preview }));
             break;

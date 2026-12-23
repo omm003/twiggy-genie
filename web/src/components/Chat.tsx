@@ -10,6 +10,18 @@ export interface ToolStep {
   summary?: string;
 }
 
+export interface DishOption {
+  dish_id: string;
+  name: string;
+  price: number;
+  eta_minutes: number;
+  spice_level: number;
+  veg_type: string;
+  rating: number;
+  restaurant_id: string;
+  restaurant_name: string;
+}
+
 export type ChatItem =
   | { kind: "user"; text: string }
   | {
@@ -19,11 +31,54 @@ export type ChatItem =
       guards: string[];
       preview?: any;
       order?: any;
+      options?: DishOption[];
       streaming: boolean;
       meta?: { latency_ms: number; tool_calls: number; model: string };
       error?: string;
     }
   | { kind: "status"; order_id: string; status: string; at: string };
+
+function OptionCards({ options, onPick, active }: { options: DishOption[]; onPick: (t: string) => void; active: boolean }) {
+  return (
+    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+      {options.map((o) => (
+        <div key={o.dish_id} className="flex items-center gap-2 rounded-xl border border-stone-200 bg-white p-2.5 text-sm shadow-sm">
+          <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${o.veg_type === "veg" ? "bg-green-600" : o.veg_type === "egg" ? "bg-amber-500" : "bg-red-600"}`} />
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-medium">{o.name}</div>
+            <div className="truncate text-xs text-stone-500">
+              {o.restaurant_name} · ₹{o.price} · ~{o.eta_minutes} min · ★{o.rating}
+            </div>
+          </div>
+          <button
+            disabled={!active}
+            onClick={() => onPick(`Add 1 × ${o.name} (${o.dish_id}) from ${o.restaurant_name}`)}
+            className="shrink-0 rounded-lg border border-brand px-2.5 py-1 text-xs font-semibold text-brand hover:bg-orange-50 disabled:opacity-40"
+          >
+            Add
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function QuickReplies({ item, onSend }: { item: Extract<ChatItem, { kind: "assistant" }>; onSend: (t: string) => void }) {
+  let chips: string[] = [];
+  if (item.order && item.order.status !== "CANCELLED") chips = ["Track my order", "Order something else"];
+  else if (item.preview) chips = ["Make it two", "Something less spicy", "Add a dessert", "Cheaper option"];
+  else if (item.options?.length) chips = ["Cheaper ones", "Faster delivery", "Something else"];
+  if (!chips.length) return null;
+  return (
+    <div className="mt-2 flex flex-wrap gap-1.5">
+      {chips.map((c) => (
+        <button key={c} onClick={() => onSend(c)} className="rounded-full border border-stone-300 bg-white px-3 py-1 text-xs hover:border-brand hover:text-brand">
+          {c}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function RichText({ text }: { text: string }) {
   return (
@@ -259,8 +314,10 @@ export function Chat({ items, busy, onSend, statuses, intro }: ChatProps) {
                   </div>
                 )}
                 {it.error && <div className="mt-1 rounded-lg bg-red-50 p-2 text-sm text-red-700">{it.error}</div>}
+                {it.options && !it.preview && <OptionCards options={it.options} onPick={send} active={!busy && i === items.length - 1} />}
                 {it.preview && <PreviewCard p={it.preview} onAnswer={send} active={i === lastPreviewIdx && !busy} />}
                 {it.order && <OrderCard order={it.order} status={statuses[it.order.order_id] ?? it.order.status} onAsk={send} />}
+                {!it.streaming && !busy && i === items.length - 1 && <QuickReplies item={it} onSend={send} />}
                 {it.meta && (
                   <div className="mt-1 text-[10px] text-stone-400">
                     {it.meta.tool_calls} tools · {(it.meta.latency_ms / 1000).toFixed(1)}s · {it.meta.model}
