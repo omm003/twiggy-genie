@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  postgres:
+    # Same tests against a real Postgres server, to prove the pg adapter path.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: twiggy
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/twiggy?sslmode=disable
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t twiggy-genie .
+      - name: Boot the image and hit /health and the eval token contract
+        run: |
+          docker run -d -p 3000:3000 --name tg twiggy-genie
+          for i in $(seq 1 30); do curl -sf localhost:3000/health && break; sleep 2; done
+          curl -sf -X POST localhost:3000/api/eval/token -H 'Content-Type: application/json' \
+            -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}' | grep -q '"token"'
+          docker logs tg

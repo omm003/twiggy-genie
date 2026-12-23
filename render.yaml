@@ -1,0 +1,23 @@
+# Render blueprint: one Docker web service. Set DATABASE_URL to a Neon/Supabase
+# Postgres URL and LLM_API_KEY in the dashboard (they are marked sync: false).
+services:
+  - type: web
+    name: twiggy-genie
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: PUBLIC_URL
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: LLM_MODEL
+        value: llama-3.3-70b-versatile
+      - key: SIM_STAGE_SECONDS
+        value: "20"
+      - key: EVAL_TOKEN_ENABLED
+        value: "true"

@@ -1,0 +1,7 @@
+node_modules
+dist
+.pglite
+.env
+.git
+scratch
+evals/results
