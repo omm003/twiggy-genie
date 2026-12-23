@@ -37,7 +37,7 @@ Genie works with any OpenAI-compatible endpoint that supports tool calling. Free
 | Provider | Key | Models used |
 |---|---|---|
 | Groq (primary) | `LLM_API_KEY` from console.groq.com | `openai/gpt-oss-120b`, then any other chat model the key can use (`qwen/qwen3.8-27b`, `openai/gpt-oss-20b`, …), discovered at startup |
-| Google AI Studio | `GEMINI_API_KEY` | `gemini-2.5-flash`, `gemini-2.5-flash-lite`, `gemini-2.0-flash` |
+| Google AI Studio | `GEMINI_API_KEY` | `gemini-flash-latest`, `gemini-flash-lite-latest` (aliases that follow Google's current models), then the newest stable Flash models the key lists |
 | OpenRouter | `OPENROUTER_API_KEY` | free (`:free`) models that support tools, discovered at startup |
 
 When a model hits a rate limit, Genie moves on to the next one in the chain. `GET /api/chat/models` (signed in) shows the chain and which models are cooling down. Groq's free tier allows 8k tokens/min and about 100 requests/day for `gpt-oss-120b`, so adding a Gemini key is the easiest way to get more headroom.

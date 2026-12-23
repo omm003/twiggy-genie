@@ -17,6 +17,8 @@ export interface LlmToolCall {
   id: string;
   name: string;
   arguments: string;
+  /** Provider data that must be sent back with the call (Gemini's thought_signature). */
+  extra_content?: unknown;
 }
 
 export interface LlmResult {
@@ -39,7 +41,11 @@ export class LlmNotConfiguredError extends Error {
 
 export class AllModelsBusyError extends Error {
   constructor(public retryInSeconds: number) {
-    super(`All configured models are rate-limited right now. Try again in about ${retryInSeconds}s.`);
+    super(
+      retryInSeconds > 3600
+        ? "No model is available right now: every configured model failed or ran out of quota. Check the API keys in .env (GET /api/chat/models shows details)."
+        : `All configured models are rate-limited right now. Try again in about ${retryInSeconds}s.`,
+    );
   }
 }
 
@@ -103,10 +109,30 @@ class ThinkFilter {
   }
 }
 
+/**
+ * Gemini 3+ rejects tool-call history without a thought_signature. Calls that
+ * came from another provider (after a failover) get Google's documented
+ * placeholder; other providers get the field stripped.
+ */
+function forProvider(provider: Provider, messages: ChatMessage[]): ChatMessage[] {
+  const gemini = provider.name === "gemini";
+  return messages.map((m) => {
+    if (m.role !== "assistant" || !m.tool_calls?.length) return m;
+    return {
+      ...m,
+      tool_calls: m.tool_calls.map((tc) => {
+        const { extra_content, ...rest } = tc as typeof tc & { extra_content?: unknown };
+        if (!gemini) return rest;
+        return { ...rest, extra_content: extra_content ?? { google: { thought_signature: "skip_thought_signature_validator" } } };
+      }),
+    } as ChatMessage;
+  });
+}
+
 async function streamOnce(c: Candidate, messages: ChatMessage[], tools: ChatTool[], onText?: (d: string) => void): Promise<LlmResult> {
   const stream = await c.provider.client.chat.completions.create({
     model: c.model,
-    messages,
+    messages: forProvider(c.provider, messages),
     tools: tools.length ? tools : undefined,
     tool_choice: tools.length ? "auto" : undefined,
     temperature: 0.2,
@@ -137,6 +163,8 @@ async function streamOnce(c: Candidate, messages: ChatMessage[], tools: ChatTool
       if (tc.id) cur.id = tc.id;
       if (tc.function?.name) cur.name += tc.function.name;
       if (tc.function?.arguments) cur.arguments += tc.function.arguments;
+      const extra = (tc as typeof tc & { extra_content?: unknown }).extra_content;
+      if (extra) cur.extra_content = extra;
       calls.set(idx, cur);
     }
   }
@@ -159,7 +187,7 @@ export class FailoverLlm implements Llm {
   private blockedUntil = new Map<string, number>();
   private lastModel = "none";
 
-  constructor(private providers: Array<{ name: string; baseURL: string; apiKey: string; models: string[]; discover?: "groq" | "openrouter" }>) {
+  constructor(private providers: Array<{ name: string; baseURL: string; apiKey: string; models: string[]; discover?: "groq" | "openrouter" | "gemini" }>) {
     if (!providers.length) throw new LlmNotConfiguredError();
   }
 
@@ -170,7 +198,7 @@ export class FailoverLlm implements Llm {
   private async discover(): Promise<Candidate[]> {
     const out: Candidate[] = [];
     for (const p of this.providers) {
-      const provider: Provider = { ...p, client: new OpenAI({ apiKey: p.apiKey, baseURL: p.baseURL, maxRetries: 0, timeout: 60_000 }) };
+      const provider: Provider = { ...p, client: new OpenAI({ apiKey: p.apiKey, baseURL: p.baseURL, maxRetries: 0, timeout: 25_000 }) };
       let models = [...p.models];
       try {
         if (p.discover === "groq") {
@@ -181,6 +209,19 @@ export class FailoverLlm implements Llm {
             .sort((a, b) => a.rank - b.rank)
             .map((x) => x.id);
           models = [...new Set([...models.filter((m) => list.includes(m)), ...ranked])];
+        } else if (p.discover === "gemini") {
+          // Add the newest stable text Flash models after the aliases (no previews, TTS, image or audio models).
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(p.apiKey)}`, {
+            signal: AbortSignal.timeout(8000),
+          });
+          const j = (await res.json()) as { models?: Array<{ name: string; supportedGenerationMethods?: string[] }> };
+          const flash = (j.models ?? [])
+            .map((m) => ({ id: m.name.replace(/^models\//, ""), gen: m.supportedGenerationMethods ?? [] }))
+            .filter((m) => m.gen.includes("generateContent") && /^gemini-[\d.]+-flash(-lite)?$/.test(m.id))
+            .map((m) => m.id)
+            .sort((a, b) => parseFloat(b.slice(7)) - parseFloat(a.slice(7)) || a.length - b.length)
+            .slice(0, 3);
+          models = [...new Set([...models, ...flash])];
         } else if (p.discover === "openrouter" && !models.length) {
           const res = await fetch("https://openrouter.ai/api/v1/models", { signal: AbortSignal.timeout(8000) });
           const j = (await res.json()) as { data: Array<{ id: string; pricing?: { prompt?: string; completion?: string }; supported_parameters?: string[]; context_length?: number }> };
@@ -240,7 +281,7 @@ export class FailoverLlm implements Llm {
             blockMs = daily ? 60 * 60_000 : (Number.isFinite(ra) && ra > 0 ? ra : 20) * 1000;
           } else if (status === 401 || status === 403) {
             blockMs = 6 * 60 * 60_000;
-          } else if (status === 404 || (status === 400 && /model|not found|does not exist|decommission|tool/i.test(msg))) {
+          } else if (status === 404 || (status === 400 && /model.*(not found|does not exist|decommission|no longer available|not supported)/i.test(msg))) {
             blockMs = 6 * 60 * 60_000;
           } else if (/Failed to parse tool call|tool_use_failed|failed_generation/i.test(msg)) {
             blockMs = 0; // the model produced bad tool JSON once; the next candidate (or a retry) usually works
@@ -287,7 +328,9 @@ export function buildDefaultLlm(): FailoverLlm {
       name: "gemini",
       baseURL: "https://generativelanguage.googleapis.com/v1beta/openai/",
       apiKey: process.env.GEMINI_API_KEY,
-      models: list(process.env.GEMINI_MODELS).length ? list(process.env.GEMINI_MODELS) : ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"],
+      // The "-latest" aliases follow Google's current Flash models, so retired versions don't break us.
+      models: list(process.env.GEMINI_MODELS).length ? list(process.env.GEMINI_MODELS) : ["gemini-flash-latest", "gemini-flash-lite-latest"],
+      discover: list(process.env.GEMINI_MODELS).length ? undefined : "gemini",
     });
   }
   if (process.env.OPENROUTER_API_KEY) {

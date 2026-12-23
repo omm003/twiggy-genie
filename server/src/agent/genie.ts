@@ -349,7 +349,12 @@ export async function runTurn({ user, conversationId, text, emit = () => undefin
       const assistantMsg: ChatMessage = {
         role: "assistant",
         content: res.content || null,
-        tool_calls: res.toolCalls.map((c) => ({ id: c.id, type: "function" as const, function: { name: c.name, arguments: c.arguments || "{}" } })),
+        tool_calls: res.toolCalls.map((c) => ({
+          id: c.id,
+          type: "function" as const,
+          function: { name: c.name, arguments: c.arguments || "{}" },
+          ...(c.extra_content ? { extra_content: c.extra_content } : {}),
+        })),
       };
       messages.push(assistantMsg);
       turnMessages.push(assistantMsg);
