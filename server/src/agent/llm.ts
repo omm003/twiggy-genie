@@ -54,7 +54,7 @@ export class OpenAICompatibleLlm implements Llm {
       } catch (err) {
         const status = (err as { status?: number }).status;
         const retryable = status === 429 || (status !== undefined && status >= 500);
-        if (!retryable || attempt >= 4) throw err;
+        if (!retryable || attempt >= 6) throw err;
         const retryAfter = Number((err as { headers?: Record<string, string> }).headers?.["retry-after"]);
         const wait = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 1500 * 2 ** attempt;
         await new Promise((r) => setTimeout(r, Math.min(wait + 500, 30_000)));

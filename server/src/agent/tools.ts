@@ -22,9 +22,7 @@ export const MODEL_TOOLS = new Set([
   "track_order",
   "cancel_order",
   "get_usual_order",
-  "get_suggestions",
-  "start_group_order",
-  "checkout_group_order",
+  // get_suggestions and group orders are driven by code and the UI, which keeps the prompt small.
 ]);
 export const CART_MUTATING = new Set(["add_to_cart", "update_cart_item", "clear_cart", "checkout_group_order"]);
 

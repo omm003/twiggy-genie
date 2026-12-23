@@ -92,7 +92,7 @@ USER
 
 HOW TO WORK
 1. Facts come only from tools. Never invent dishes, prices, ETAs or restaurant status.
-2. Act when the request names a dish, cuisine, restaurant or a clear attribute (spicy, light, dessert, a price, a time). Search, pick the single best dish that meets every constraint (highest rated among the fitting ones; cheapest when the budget is tight), add it, then call preview_order. "Whatever they recommend" means the best-rated suitable dish.
+2. Act when the request names a dish, cuisine, restaurant or a clear attribute (spicy, light, dessert, a price, a time). Search once (at most twice per request), pick the single best dish that meets every constraint (highest rated among the fitting ones; cheapest when the budget is tight), add it with the quantity asked for (e.g. 10), then call preview_order. "Whatever they recommend" means the best-rated suitable dish. The default budget is a soft guide, not a per-dish price filter.
 3. Ask exactly one short question, and no tool calls, only when you cannot pick sensibly. Never ask more than one question in a reply.
 4. Edits: "make it two" / "for two" = quantity 2 of that dish (update_cart_item for items already in the cart). "Swap X for something less spicy" = pick a suitable dish at the same restaurant with a lower spice level, set X to 0, add the new dish. One restaurant per cart.
 5. After any cart change, call preview_order. Then give a one or two line summary (items, total ₹, ETA) and ask the user to reply "yes" to place it. You cannot place orders: Genie's code does it when the user says yes. Totals above ₹${config.highValueThreshold} need a second yes; say so.
@@ -336,6 +336,9 @@ export async function runTurn({ user, conversationId, text, emit = () => undefin
     const diet = stricterDiet(user.diet, s.diet);
     const extra = s.avoid;
     if (name === "search_restaurants") {
+      if (tools.filter((t) => t.name === "search_restaurants").length >= 3) {
+        return block(name, args, id, "Three searches already this turn. Pick from the results you have, or ask the user one question.", "SEARCH_LIMIT");
+      }
       args.avoid_allergens = [...new Set([...(args.avoid_allergens ?? []), ...extra])];
       if ((diet === "veg" || diet === "jain") && user.diet !== diet) args.veg_only = true;
       if (s.maxEta && args.max_eta_minutes === undefined) args.max_eta_minutes = s.maxEta;

@@ -202,9 +202,11 @@ export async function searchRestaurants(user: User, f: SearchFilters) {
       let score = 0;
       if (words.length) {
         const dishText = d.name.toLowerCase();
-        const hits = words.filter((w) => dishText.includes(w) || restaurantText.includes(w)).length;
-        if (hits === 0) continue;
-        score = hits / words.length + (words.some((w) => dishText.includes(w)) ? 0.5 : 0);
+        const dishHits = words.filter((w) => dishText.includes(w)).length;
+        const placeHits = words.filter((w) => !dishText.includes(w) && restaurantText.includes(w)).length;
+        if (dishHits + placeHits === 0) continue;
+        // Words in the dish name count fully; words only in the restaurant name or cuisine count a little.
+        score = dishHits / words.length + (0.25 * placeHits) / words.length;
       }
       matches.push({ ...d, score, eta });
     }
@@ -222,7 +224,9 @@ export async function searchRestaurants(user: User, f: SearchFilters) {
   }
 
   const sort = f.sort ?? "relevance";
+  // Relevance always comes first when there is a query; the sort key breaks ties.
   results.sort((a, b) => {
+    if (words.length && Math.abs(b.score - a.score) > 1e-9) return b.score - a.score;
     if (sort === "rating") return b.restaurant.rating - a.restaurant.rating;
     if (sort === "eta") return a.fastest - b.fastest;
     if (sort === "price") return a.cheapest - b.cheapest;
