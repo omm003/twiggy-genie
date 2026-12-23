@@ -124,7 +124,7 @@ export function compactForModel(name: string, out: ToolOutcome): string {
         filters: d.profile_filters_applied,
         hidden_for_profile: d.dishes_hidden_for_profile,
         ...(d.ignored_query_words ? { ignored_words: d.ignored_query_words } : {}),
-        restaurants: d.restaurants.map((r: any) => ({ ...rest(r), eta_min: r.eta_minutes, matches: r.top_matches.map(dish) })),
+        restaurants: d.restaurants.slice(0, 5).map((r: any) => ({ ...rest(r), eta_min: r.eta_minutes, matches: r.top_matches.slice(0, 2).map(dish) })),
       });
     case "get_menu":
       return JSON.stringify({ restaurant: rest(d.restaurant), unsuitable_hidden: d.unsuitable_count, dishes: d.dishes.slice(0, 25).map(dish) });

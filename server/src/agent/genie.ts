@@ -121,6 +121,7 @@ export async function runTurn({ user, conversationId, text, emit = () => undefin
   let order: Record<string, any> | null = null;
   let reply = "";
   let askedClarification = false;
+  let endsOnConfirmation = false;
   let modelName = "none";
   const hinglish = HINGLISH.test(text);
   const turnMessages: ChatMessage[] = [{ role: "user", content: text }];
@@ -178,10 +179,11 @@ export async function runTurn({ user, conversationId, text, emit = () => undefin
     }
 
     // ---- 2. Yes / no to a shown preview: decided in code ----
-    if (s.pending && isAffirmative(text)) {
+    if (s.pending && s.awaitingYes && isAffirmative(text)) {
       const p = s.pending;
       if (p.high_value && !s.highValueAsked) {
         s.highValueAsked = true;
+        endsOnConfirmation = true;
         say(
           hinglish
             ? `Ek baar aur confirm kar dijiye: yeh order ₹${p.total} ka hai, jo ₹${config.highValueThreshold} se zyada hai. Place karun? (haan / nahi)`
@@ -221,6 +223,19 @@ export async function runTurn({ user, conversationId, text, emit = () => undefin
     // ---- 3. Ask instead of act? ----
     const cartNow = await bridge.call("view_cart", {});
     const cartEmpty = !cartNow.ok || !cartNow.data!.items.length;
+    if (isAffirmative(text) && s.messages.length === 0) {
+      // A "yes" with nothing waiting: show the cart's summary if there is one, never order.
+      if (!cartEmpty) {
+        const p = await run("preview_order", {}, "genie");
+        if (p.ok) {
+          say(previewSummary(p.data!, hinglish));
+          return await finish();
+        }
+      }
+      askedClarification = true;
+      say(hinglish ? "Abhi confirm karne ke liye kuch nahi hai. Kya mangwana hai?" : "There's nothing waiting for confirmation yet. What would you like to order?");
+      return await finish();
+    }
     const need = clarificationNeeded(text, { cartEmpty, hasHistory: s.messages.length > 0 });
     if (need === "referential") {
       askedClarification = true;
@@ -267,13 +282,26 @@ export async function runTurn({ user, conversationId, text, emit = () => undefin
       };
       messages.push(assistantMsg);
       turnMessages.push(assistantMsg);
+      let previewedThisStep = false;
       for (const call of res.toolCalls) {
         const out = await guardedCall(call.name, call.arguments, call.id);
-        if (out.ok && CART_MUTATING.has(call.name)) mutatedSincePreview = true;
-        if (out.ok && call.name === "preview_order") mutatedSincePreview = false;
+        if (out.ok && CART_MUTATING.has(call.name)) {
+          mutatedSincePreview = true;
+          previewedThisStep = false;
+        }
+        if (out.ok && call.name === "preview_order") {
+          mutatedSincePreview = false;
+          previewedThisStep = true;
+        }
         const toolMsg: ChatMessage = { role: "tool", tool_call_id: call.id, content: modelView(call.name, out) };
         messages.push(toolMsg);
         turnMessages.push(toolMsg);
+      }
+      // A successful preview ends the turn: code writes the summary, saving a model call.
+      if (previewedThisStep && preview) {
+        finalText = previewSummary(preview, hinglish);
+        emit({ type: "text", delta: finalText });
+        break;
       }
       if (step === MAX_STEPS - 1) finalText = "I've gathered what I can. Could you tell me which option you'd prefer?";
     }
@@ -284,9 +312,7 @@ export async function runTurn({ user, conversationId, text, emit = () => undefin
       const cart = await bridge.call("view_cart", {});
       if (cart.ok && cart.data!.items.length) {
         const p = await run("preview_order", {}, "genie");
-        if (p.ok && !/\byes\b|\bhaan\b|confirm/i.test(reply)) {
-          say(`\n\nYour order: ₹${p.data!.total}, about ${p.data!.eta_minutes} min. Reply yes to place it.`);
-        }
+        if (p.ok && !/\byes\b|\bhaan\b|confirm/i.test(reply)) say(`\n\n${previewSummary(p.data!, hinglish)}`);
       }
     }
     turnMessages.push({ role: "assistant", content: reply || "(no reply)" });
@@ -374,6 +400,8 @@ export async function runTurn({ user, conversationId, text, emit = () => undefin
   }
 
   async function finish(): Promise<TurnResult> {
+    // A later "yes" counts as consent only if this reply ended on the summary itself.
+    s.awaitingYes = !!s.pending && (endsOnConfirmation || (preview !== null && !askedClarification));
     if (!turnMessages.some((m) => m.role === "assistant" && typeof m.content === "string" && m.content === reply)) {
       turnMessages.push({ role: "assistant", content: reply || "(no reply)" });
     }
@@ -390,8 +418,23 @@ export async function runTurn({ user, conversationId, text, emit = () => undefin
 /** Keep the last ~30 messages, cutting only at a user message so tool calls stay paired with results. */
 function trimHistory(s: Session) {
   const MAX = 30;
+  // Older tool outputs are only context now; the live cart is in the system prompt.
+  for (const m of s.messages) {
+    if (m.role === "tool" && typeof m.content === "string" && m.content.length > 700) m.content = m.content.slice(0, 700) + "…";
+  }
   if (s.messages.length <= MAX) return;
   let cut = s.messages.length - MAX;
   while (cut < s.messages.length && s.messages[cut].role !== "user") cut++;
   s.messages = s.messages.slice(cut);
+}
+
+/** The order summary text, written by code from the preview so totals are never paraphrased wrong. */
+export function previewSummary(p: Record<string, any>, hinglish = false): string {
+  const items = p.items.map((i: any) => `${i.quantity} × ${i.name} (₹${i.line_total})`).join(", ");
+  const notes: string[] = [];
+  if (p.over_budget) notes.push(hinglish ? `Yeh aapke ₹${p.budget} budget se zyada hai.` : `That's above your usual ₹${p.budget} budget.`);
+  if (p.requires_high_value_confirmation) notes.push(hinglish ? "₹2,000 se upar hai, isliye main do baar confirm karunga." : "It's over ₹2,000, so I'll ask you to confirm twice.");
+  return hinglish
+    ? `${p.restaurant.name} se: ${items}. Total ₹${p.total}, lagbhag ${p.eta_minutes} min. ${notes.join(" ")} Place karun? "haan" boliye.`.replace(/\s+/g, " ")
+    : `From ${p.restaurant.name}: ${items}. Total ₹${p.total}, about ${p.eta_minutes} min to ${p.delivery_address.line}. ${notes.join(" ")} Reply yes to place it.`.replace(/\s+/g, " ");
 }

@@ -31,7 +31,12 @@ export function chatRouter() {
       console.error("[genie]", err);
       send({
         type: "error",
-        message: err instanceof LlmNotConfiguredError ? err.message : "Genie hit a problem talking to the model. Please try again.",
+        message:
+          err instanceof LlmNotConfiguredError
+            ? err.message
+            : (err as { status?: number }).status === 429
+              ? "Genie is over the model provider's rate limit (free tier). Please wait a few seconds and try again."
+              : "Genie hit a problem talking to the model. Please try again.",
       });
     }
     res.end();

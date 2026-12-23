@@ -96,6 +96,17 @@ describe("genie guardrails in code", () => {
     expect(res.tools.find((t) => t.name === "place_order")?.by).toBe("genie");
   });
 
+  it("a yes after Genie asked something else does not place the old preview", async () => {
+    const u = await makeUser({ diet: "veg" });
+    const c = conv();
+    await runTurn({ user: u, conversationId: c, text: "mysore masala dosa from R001", llm: scripted([[{ name: "add_to_cart", args: { dish_id: "D0001" } }, { name: "preview_order", args: {} }]]) });
+    // Next reply is a question, not the summary.
+    await runTurn({ user: u, conversationId: c, text: "swap it for something less spicy", llm: scripted(["That's already the mildest. Want a different dish instead?"]) });
+    const res = await runTurn({ user: u, conversationId: c, text: "yes", llm: scripted(["Which dish would you like?"]) });
+    expect(res.order).toBeNull();
+    expect(await db().query("SELECT id FROM orders WHERE user_id = $1", [u.id])).toHaveLength(0);
+  });
+
   it("asks again above ₹2,000 before placing", async () => {
     const u = await makeUser({ diet: "veg", budget: 400 });
     const c = conv();

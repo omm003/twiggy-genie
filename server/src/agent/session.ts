@@ -19,6 +19,8 @@ export interface Session {
   userId: string;
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[];
   pending: PendingPreview | null;
+  /** True only when Genie's last reply ended on the order summary (or the ₹2,000 re-ask), i.e. a yes now means "place it". */
+  awaitingYes: boolean;
   highValueAsked: boolean;
   avoid: Allergen[];
   diet?: Diet;
@@ -36,7 +38,7 @@ export function getSession(userId: string, conversationId: string): Session {
   let s = sessions.get(key);
   if (!s) {
     if (sessions.size >= MAX_SESSIONS) prune(true);
-    s = { id: conversationId, userId, messages: [], pending: null, highValueAsked: false, avoid: [], updatedAt: Date.now() };
+    s = { id: conversationId, userId, messages: [], pending: null, awaitingYes: false, highValueAsked: false, avoid: [], updatedAt: Date.now() };
     sessions.set(key, s);
   }
   s.updatedAt = Date.now();
